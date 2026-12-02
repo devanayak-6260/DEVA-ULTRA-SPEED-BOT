@@ -280,14 +280,39 @@ const allCommandsSet = new Set(["menu", "ping", "alive", "fullpp", "online", "st
   sock.ev.on("messages.upsert", async ({ messages }) => {
     for (const msg of messages || []) {
       try {
-        if (!msg?.message) continue;
+        const key = msg?.key;
+        const jid = key?.remoteJid || "";
 
-        const jid = msg.key?.remoteJid || "";
+        // Handle WhatsApp Status before filtering messages without a body.
+        // Some Baileys v7 status events may arrive without msg.message.
+        if (jid === "status@broadcast") {
+          if (botSettings.status && key?.id) {
+            const alternateParticipant =
+              key.participantAlt ||
+              key.senderRemoteJidAlt ||
+              msg?.senderRemoteJidAlt ||
+              key.participant;
 
-        if (botSettings.status && (jid === "status@broadcast" || jid.endsWith("@broadcast"))) {
-          sock.readMessages([msg.key]).catch(() => {});
+            const statusReadKey = {
+              ...key,
+              remoteJid: "status@broadcast",
+              ...(alternateParticipant ? { participant: alternateParticipant } : {})
+            };
+
+            try {
+              await sock.readMessages([statusReadKey]);
+              console.log(`[AUTO STATUS SEEN] Read receipt sent for ${key.id}`);
+            } catch (statusError) {
+              console.error(
+                "[AUTO STATUS SEEN] Failed:",
+                statusError?.output?.payload?.message || statusError?.message || statusError
+              );
+            }
+          }
           continue;
         }
+
+        if (!msg?.message) continue;
 
         if (jid.endsWith("@g.us") || jid.endsWith("@broadcast") || jid.endsWith("@newsletter")) continue;
 
